@@ -5,6 +5,7 @@ const lon = -90.199;
 // APIs (Open-Meteo, no key required)
 const apiUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=apparent_temperature&temperature_unit=fahrenheit`;
 const aqiUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi`;
+const nwsAlertsUrl = `https://api.weather.gov/alerts/active?point=${lat},${lon}`;
 
 // Seasons
 const astrologicalSubSeasons = {
@@ -31,11 +32,12 @@ const seasonsIndexes = {
   "Third Winter": 4,
   "The Pollening": 5,
   "Actual Spring": 6,
-  Summer: 7,
-  "Hell's Front Porch": 8,
-  "False Fall": 9,
-  "Second Summer": 10,
-  "Actual Fall": 11,
+  "Siren Season": 7,
+  Summer: 8,
+  "Hell's Front Porch": 9,
+  "False Fall": 10,
+  "Second Summer": 11,
+  "Actual Fall": 12,
 };
 
 function getMeanAndStd(now) {
@@ -84,7 +86,22 @@ function getAstrologicalSubSeason(now) {
   throw new Error("Date not in any sub season: " + date);
 }
 
-function getSeason(now, tempF, aqiScore) {
+function checkForSevereAlerts(alertData) {
+  const severeEvents = [
+    "Tornado Warning",
+    "Tornado Watch",
+    "Severe Thunderstorm Warning",
+    "Severe Thunderstorm Watch",
+  ];
+  if (alertData && alertData.features) {
+    return alertData.features.some((f) =>
+      severeEvents.includes(f.properties.event),
+    );
+  }
+  return false;
+}
+
+function getSeason(now, tempF, aqiScore, hasSevereAlert) {
   let isHot = checkIfHot(now, tempF);
   let isCold = checkIfCold(now, tempF);
   let isMid = !isHot && !isCold;
@@ -104,7 +121,9 @@ function getSeason(now, tempF, aqiScore) {
       return "Fool's Spring";
     }
 
-    // In non-winter seasons, if the AQI is bad, it's always Hell's Front Porch.
+    // In non-winter seasons, check for severe weather first, then AQI.
+  } else if (hasSevereAlert) {
+    return "Siren Season";
   } else if (aqiScore > 3) {
     return "Hell's Front Porch";
   }
@@ -180,7 +199,7 @@ function describeAqi(aqiScore) {
   }
 }
 
-function getExplainerString(now, tempF, aqiScore) {
+function getExplainerString(now, tempF, aqiScore, hasSevereAlert) {
   let { mean, std } = getMeanAndStd(now);
   let tempDeviations = (tempF - mean) / std;
   // Convert to local timezone for display
@@ -213,6 +232,9 @@ function getExplainerString(now, tempF, aqiScore) {
       str += ` You poor bastard.`;
     }
   }
+  if (hasSevereAlert) {
+    str += `\nThere is an active tornado or severe thunderstorm alert.`;
+  }
   if (aqiScore > 3) {
     str += `\nThe air quality is "${describeAqi(aqiScore)}"`;
   }
@@ -228,94 +250,93 @@ function dateStr() {
 }
 
 window.addEventListener("load", () => {
-  fetch(apiUrl)
-    .then((response) => response.json())
-    .then((weatherData) => {
-      console.log(weatherData);
+  Promise.all([
+    fetch(apiUrl).then((r) => r.json()),
+    fetch(aqiUrl).then((r) => r.json()),
+    fetch(nwsAlertsUrl)
+      .then((r) => r.json())
+      .catch(() => null),
+  ]).then(([weatherData, aqiData, alertData]) => {
+    console.log(weatherData);
 
-      fetch(aqiUrl)
-        .then((response) => response.json())
-        .then((aqiData) => {
-          let tempF = weatherData.current.apparent_temperature;
-          let aqiScore = bucketUsAqi(aqiData.current.us_aqi);
+    let tempF = weatherData.current.apparent_temperature;
+    let aqiScore = bucketUsAqi(aqiData.current.us_aqi);
+    let hasSevereAlert = checkForSevereAlerts(alertData);
 
-          let now = new Date();
-          let season = getSeason(now, tempF, aqiScore);
-          let explainer = getExplainerString(now, tempF, aqiScore);
+    let now = new Date();
+    let season = getSeason(now, tempF, aqiScore, hasSevereAlert);
+    let explainer = getExplainerString(now, tempF, aqiScore, hasSevereAlert);
 
-          if (now.toDateString() === "Wed Nov 06 2024") {
-            season = "Hell's Front Porch";
+    if (now.toDateString() === "Wed Nov 06 2024") {
+      season = "Hell's Front Porch";
+    }
+
+    console.log(tempF, aqiData, season, explainer);
+
+    let seasonIndex = seasonsIndexes[season];
+    let seasonLi = document.querySelectorAll("li")[seasonIndex];
+    seasonLi.classList.add("current");
+
+    document.querySelector("#explainer").innerText = explainer;
+
+    // Ensure DOM updates before running html2canvas
+    requestAnimationFrame(() => {
+      html2canvas(document.getElementById("capture"), {
+        onclone: async function (doc) {
+          // doc.getElementById("url").style = "display: block;";
+        },
+      })
+        .then(function (canvas) {
+          // Now create a Blob and File from the updated canvas
+          return new Promise((resolve) => {
+            canvas.toBlob(function (blob) {
+              let imageFile = new File(
+                [blob],
+                "12seasons-stl-" + dateStr() + ".png",
+                { type: "image/png" },
+              );
+              let imageUrl = URL.createObjectURL(blob); // Create URL from blob
+              resolve({ imageFile, imageUrl });
+            });
+          });
+        })
+        .then(({ imageFile, imageUrl }) => {
+          // Share button
+          if (
+            navigator.canShare &&
+            navigator.canShare({ files: [imageFile] })
+          ) {
+            document.getElementById("share-btn").style.display =
+              "inline-block";
+            document
+              .getElementById("share-btn")
+              .addEventListener("click", function (event) {
+                event.preventDefault(); // Prevent default anchor behavior
+                navigator
+                  .share({
+                    title: "12seasons STL - " + dateStr(),
+                    files: [imageFile],
+                  })
+                  .then(() => console.log("Successfully shared"))
+                  .catch((error) =>
+                    console.error("Error sharing:", error),
+                  );
+              });
           }
 
-          console.log(tempF, aqiData, season, explainer);
-
-          let seasonIndex = seasonsIndexes[season];
-          let seasonLi = document.querySelectorAll("li")[seasonIndex];
-          seasonLi.classList.add("current");
-
-          document.querySelector("#explainer").innerText = explainer;
-
-          // Ensure DOM updates before running html2canvas
-          requestAnimationFrame(() => {
-            html2canvas(document.getElementById("capture"), {
-              onclone: async function (doc) {
-                // doc.getElementById("url").style = "display: block;";
-              },
-            })
-              .then(function (canvas) {
-                // Now create a Blob and File from the updated canvas
-                return new Promise((resolve) => {
-                  canvas.toBlob(function (blob) {
-                    let imageFile = new File(
-                      [blob],
-                      "12seasons-stl-" + dateStr() + ".png",
-                      { type: "image/png" },
-                    );
-                    let imageUrl = URL.createObjectURL(blob); // Create URL from blob
-                    resolve({ imageFile, imageUrl });
-                  });
-                });
-              })
-              .then(({ imageFile, imageUrl }) => {
-                // Destructure imageFile and imageUrl
-
-                // Share button
-                if (
-                  navigator.canShare &&
-                  navigator.canShare({ files: [imageFile] })
-                ) {
-                  document.getElementById("share-btn").style.display =
-                    "inline-block";
-                  document
-                    .getElementById("share-btn")
-                    .addEventListener("click", function (event) {
-                      event.preventDefault(); // Prevent default anchor behavior
-                      navigator
-                        .share({
-                          title: "12seasons STL - " + dateStr(),
-                          files: [imageFile],
-                        })
-                        .then(() => console.log("Successfully shared"))
-                        .catch((error) =>
-                          console.error("Error sharing:", error),
-                        );
-                    });
-                }
-
-                // Download button
-                document.getElementById("download-btn").style.display =
-                  "inline-block";
-                document
-                  .getElementById("download-btn")
-                  .addEventListener("click", function (event) {
-                    event.preventDefault(); // Prevent default anchor behavior
-                    const link = document.createElement("a");
-                    link.href = imageUrl; // Use blob URL for download
-                    link.download = "12seasons-stl-" + dateStr() + ".png"; // The filename for download
-                    link.click();
-                  });
-              });
-          });
+          // Download button
+          document.getElementById("download-btn").style.display =
+            "inline-block";
+          document
+            .getElementById("download-btn")
+            .addEventListener("click", function (event) {
+              event.preventDefault(); // Prevent default anchor behavior
+              const link = document.createElement("a");
+              link.href = imageUrl; // Use blob URL for download
+              link.download = "12seasons-stl-" + dateStr() + ".png"; // The filename for download
+              link.click();
+            });
         });
     });
+  });
 });

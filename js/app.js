@@ -2,10 +2,9 @@
 const lat = 38.627;
 const lon = -90.199;
 
-// API - Plz don't steal and do bad things with the key.
-const apiKey = "bb6f810298c1f37137eed49c1d906a80";
-const apiUrl = `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${apiKey}`;
-const aqiUrl = `https://api.openweathermap.org/data/2.5/air_pollution?lat=${lat}&lon=${lon}&appid=${apiKey}`;
+// APIs (Open-Meteo, no key required)
+const apiUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=apparent_temperature&temperature_unit=fahrenheit`;
+const aqiUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi`;
 
 // Seasons
 const astrologicalSubSeasons = {
@@ -159,6 +158,14 @@ function getSeason(now, tempF, aqiScore) {
   );
 }
 
+function bucketUsAqi(aqi) {
+  if (aqi <= 50) return 1;
+  if (aqi <= 100) return 2;
+  if (aqi <= 150) return 3;
+  if (aqi <= 200) return 4;
+  return 5;
+}
+
 function describeAqi(aqiScore) {
   if (aqiScore === 1) {
     return "Good";
@@ -229,10 +236,8 @@ window.addEventListener("load", () => {
       fetch(aqiUrl)
         .then((response) => response.json())
         .then((aqiData) => {
-          let tempK = weatherData.main.feels_like;
-          // F stands for Freedom
-          let tempF = 1.8 * (tempK - 273) + 32;
-          let aqiScore = aqiData.list[0].main.aqi;
+          let tempF = weatherData.current.apparent_temperature;
+          let aqiScore = bucketUsAqi(aqiData.current.us_aqi);
 
           let now = new Date();
           let season = getSeason(now, tempF, aqiScore);

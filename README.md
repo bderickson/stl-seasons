@@ -2,7 +2,7 @@
 
 A fork of [nyc-seasons](https://github.com/x/nyc-seasons) ([12seasons.nyc](https://12seasons.nyc)) by Devon Peticolas, adapted for St. Louis.
 
-**Live site:** [stl-seasons.derickson.me](https://stl-seasons.derickson.me)
+**Live site:** [stlseasons.com](https://stlseasons.com)
 
 ## What's different
 

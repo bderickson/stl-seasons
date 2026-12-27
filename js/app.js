@@ -78,8 +78,13 @@ function getAstrologicalSubSeason(now) {
     .toString()
     .padStart(2, "0")}`;
   for (let subSeason in astrologicalSubSeasons) {
-    let subSeasonRange = astrologicalSubSeasons[subSeason];
-    if (date >= subSeasonRange.start && date < subSeasonRange.end) {
+    let { start, end } = astrologicalSubSeasons[subSeason];
+    // earlyWinter wraps past New Year's, so its start is after its end.
+    let inRange =
+      start < end
+        ? date >= start && date < end
+        : date >= start || date < end;
+    if (inRange) {
       return subSeason;
     }
   }
